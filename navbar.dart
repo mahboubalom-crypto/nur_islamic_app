@@ -138,7 +138,7 @@ class _NavbarHeaderState extends State<NavbarHeader> {
 
     return AppBar(
       backgroundColor: Theme.of(context).appBarTheme.backgroundColor,
-      // elevation: 0,
+      elevation: 0,
       automaticallyImplyLeading: false,
       titleSpacing: 12,
       title: Row(
