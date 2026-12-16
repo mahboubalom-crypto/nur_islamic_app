@@ -1,10 +1,3 @@
-import 'hajj_step_by_step_section.dart';
-import 'hajj_group_section.dart';
-import 'hajj_visual_section.dart';
-import 'hajj_masala_section.dart';
-import 'rawdah_amal_section.dart';
-import 'dua_section.dart';
-
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -12,6 +5,8 @@ import 'cities_data.dart';
 import 'prayer_times.dart';
 import 'makkah_bg_data.dart';
 import 'hajj_regulations_section.dart';
+import 'hajj_extra_sections.dart';
+import 'hajj_guide_section.dart';
 
 // ==========================================================
 // মক্কা — cities_data.dart-এর worldCities তালিকায় আগে থেকেই আছে,
@@ -19,6 +14,10 @@ import 'hajj_regulations_section.dart';
 // ==========================================================
 final CityLocation _makkahCity =
     worldCities.firstWhere((c) => c.nameEnglish == 'Makkah');
+
+// ছবির base64 একবারই ডিকোড করা হয়। আগে build()-এর ভিতরে প্রতি সেকেন্ডে
+// ডিকোড হতো, তাই প্রতিবার নতুন ছবি ধরে নিয়ে ডিসপ্লে কাঁপত।
+final _makkahBgBytes = base64Decode(makkahBgBase64);
 
 // ==========================================================
 // সময়ের স্ট্রিং (যেমন "05:12 PM") থেকে দিনের মিনিট-সংখ্যা বের করে —
@@ -104,6 +103,21 @@ class _HajjUmrahSectionState extends State<HajjUmrahSection> {
     return DateTime.now().toUtc().add(const Duration(hours: 3));
   }
 
+  PrayerTimesData? _cachedMakkahTimes;
+  int? _cachedMakkahDay;
+
+  PrayerTimesData _makkahPrayerTimesFor(DateTime makkahNow) {
+    if (_cachedMakkahTimes == null || _cachedMakkahDay != makkahNow.day) {
+      _cachedMakkahTimes = calculatePrayerTimes(
+        _makkahCity.lat,
+        _makkahCity.lng,
+        method: 'UmmAlQura',
+      );
+      _cachedMakkahDay = makkahNow.day;
+    }
+    return _cachedMakkahTimes!;
+  }
+
   String _formatClock(DateTime dt) {
     int hour12 = dt.hour % 12;
     if (hour12 == 0) hour12 = 12;
@@ -131,12 +145,8 @@ class _HajjUmrahSectionState extends State<HajjUmrahSection> {
     final localNow = DateTime.now();
     final makkahNow = _makkahTime();
 
-    // মক্কার নামাজের সময়সূচি — মক্কার স্থানাঙ্ক ব্যবহার করে
-    final makkahPrayerTimes = calculatePrayerTimes(
-      _makkahCity.lat,
-      _makkahCity.lng,
-      method: 'UmmAlQura',
-    );
+    // মক্কার নামাজের সময়সূচি — দিনে একবারই হিসাব হয়, প্রতি সেকেন্ডে না
+    final makkahPrayerTimes = _makkahPrayerTimesFor(makkahNow);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -163,19 +173,22 @@ class _HajjUmrahSectionState extends State<HajjUmrahSection> {
           // হিসেবে এমবেড করা আছে। কোনো assets ফোল্ডার, pubspec.yaml এডিট,
           // বা internet কানেকশনের দরকার নেই — অফলাইনেও কাজ করবে।
           Positioned.fill(
-            child: Image.memory(
-              base64Decode(makkahBgBase64),
-              fit: BoxFit.cover,
-              alignment: Alignment.center,
-              errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Color(0xFF064E3B), Color(0xFF0F2E2A)],
+            child: RepaintBoundary(
+              child: Image.memory(
+                _makkahBgBytes,
+                gaplessPlayback: true,
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF064E3B), Color(0xFF0F2E2A)],
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
           // টেক্সট পড়তে সুবিধার জন্য গাঢ় gradient overlay — উপরে
@@ -562,42 +575,31 @@ class _HajjUmrahSectionState extends State<HajjUmrahSection> {
   }
 
   // ==========================================================
-  // "বিধিমালা"-তে ট্যাপ করলে আসল পেজে নিয়ে যায় (hajj_regulations_
-  // section.dart) — বাকি ক্যাটাগরিগুলোর কনটেন্ট এখনো তৈরি হয়নি
-  // বলে "শীঘ্রই আসছে" snackbar-ই দেখায়।
+  // ক্যাটাগরিতে ট্যাপ করলে সংশ্লিষ্ট পেজ খোলে। যে ক্যাটাগরির পেজ
+  // এখনো তৈরি হয়নি, সেটার জন্য "শীঘ্রই আসছে" snackbar দেখায়।
   // ==========================================================
   void _onCategoryTap(BuildContext context, String title) {
-    Widget? page;
+    final pages = <String, Widget Function()>{
+      'ধাপে ধাপে হজ্জ গাইড': () => const HajjGuideSection(),
+      'বিধিমালা': () => const HajjRegulationsSection(),
+      'হজ্জ গ্রুপ': () => const HajjGroupSection(),
+      'সচিত্র হজ্জ': () => const HajjIllustratedSection(),
+      'মাসআলা': () => const HajjMasalaSection(),
+      'রওজার আমল': () => const RawzaAmolSection(),
+      'দোয়া সমূহ': () => const HajjDuaSection(),
+    };
 
-    switch (title) {
-      case 'বিধিমালা':
-        page = const HajjRegulationsSection();
-        break;
-      case 'ধাপে ধাপে হজ্জ গাইড':
-        page = const HajjStepByStepSection();
-        break;
-      case 'হজ্জ গ্রুপ':
-        page = const HajjGroupSection();
-        break;
-      case 'সচিত্র হজ্জ':
-        page = const HajjVisualSection();
-        break;
-      case 'মাসআলা':
-        page = const HajjMasalaSection();
-        break;
-      case 'রওজার আমল':
-        page = const RawdahAmalSection();
-        break;
-      case 'দোয়া সমূহ':
-        page = const DuaSection();
-        break;
-    }
-
-    if (page != null) {
+    final builder = pages[title];
+    if (builder != null) {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => page!),
+        MaterialPageRoute(builder: (_) => builder()),
       );
+      return;
     }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$title — শীঘ্রই যুক্ত করা হবে')),
+    );
   }
 
   Widget _categoryCard(
