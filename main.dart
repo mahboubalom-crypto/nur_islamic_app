@@ -1,8 +1,10 @@
+import 'prayer_settings_section.dart';
+import 'mosque_section.dart';
+import 'quiz_section.dart';
 import 'hajj_umrah_section.dart';
 import 'asmaul_husna_section.dart';
 import 'notification_section.dart';
 import 'islamic_names_section.dart';
-import 'prayer_arc_card.dart';
 import 'boyan_section.dart';
 import 'namaz_section.dart';
 import 'seba_section.dart';
@@ -10,11 +12,9 @@ import 'calendar_section.dart';
 import 'bibidh_section.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'alarm_timer_section.dart';
-import 'timer_section.dart';
 import 'qibla_section.dart';
 import 'hadith_section.dart';
 import 'dua_section.dart';
-import 'settings_section.dart';
 import 'profile_section.dart';
 import 'quran_section.dart';
 import 'telawat_section.dart';
@@ -24,7 +24,7 @@ import 'important_days_section.dart';
 import 'sunnah_section.dart';
 import 'others_settings_section.dart';
 import 'azan_debug_log_section.dart';
-import 'zakat_section.dart'; // <-- যাকাত সেকশন ইমপোর্ট করা হলো
+import 'zakat_section.dart';
 
 import 'prayer_times.dart';
 import 'home_section.dart';
@@ -34,6 +34,7 @@ import 'amal_section.dart';
 import 'prayer_section.dart';
 import 'azan_notification_service.dart';
 import 'registration_screen.dart';
+import 'quran_shikkha_section.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart'
@@ -75,6 +76,7 @@ class NurIslamicApp extends StatelessWidget {
         fontFamily: 'NotoSansBengali',
         useMaterial3: true,
       ),
+      builder: (context, child) => ThemeHost(child: child!),
       home: const AppRoot(),
     );
   }
@@ -89,7 +91,7 @@ class AppRoot extends StatefulWidget {
 
 class _AppRootState extends State<AppRoot> {
   String activeTab = 'ilm';
-  bool isDarkTheme = false;
+  bool get isDarkTheme => Theme.of(context).brightness == Brightness.dark;
   CityLocation selectedCity = defaultCity;
   String calculationMethod = 'IslamicFoundation';
 
@@ -112,8 +114,6 @@ class _AppRootState extends State<AppRoot> {
     final prefs = await SharedPreferences.getInstance();
 
     setState(() {
-      isDarkTheme = (prefs.getString('nur_theme') ?? 'light') == 'dark';
-
       final savedCity = prefs.getString('nur_city');
       if (savedCity != null) {
         selectedCity = CityLocation.fromJson(jsonDecode(savedCity));
@@ -255,18 +255,6 @@ class _AppRootState extends State<AppRoot> {
     await prefs.setString('nur_city', jsonEncode(city.toJson()));
   }
 
-  Future<void> _saveTheme(bool dark) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('nur_theme', dark ? 'dark' : 'light');
-  }
-
-  void toggleTheme() {
-    setState(() {
-      isDarkTheme = !isDarkTheme;
-    });
-    _saveTheme(isDarkTheme);
-  }
-
   void setActiveTab(String tab) {
     setState(() {
       activeTab = tab;
@@ -302,8 +290,7 @@ class _AppRootState extends State<AppRoot> {
   Widget build(BuildContext context) {
     if (!_prefsLoaded) {
       return Scaffold(
-        backgroundColor:
-            isDarkTheme ? const Color(0xFF020617) : const Color(0xFFEEF2F1),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       );
     }
 
@@ -319,8 +306,7 @@ class _AppRootState extends State<AppRoot> {
     final prayerTimes = getPrayerTimes();
 
     return Scaffold(
-      backgroundColor:
-          isDarkTheme ? const Color(0xFF020617) : const Color(0xFFEEF2F1),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: NavbarHeader(
         selectedCity: selectedCity,
         setSelectedCity: setSelectedCity,
@@ -356,7 +342,7 @@ class _AppRootState extends State<AppRoot> {
       case 'seba':
         return SebaSection(setActiveTab: setActiveTab);
 
-      case 'zakat': // <-- এখানে যাকাত সেকশন রাউটিং যুক্ত করা হলো
+      case 'zakat':
         return ZakatSection(setActiveTab: setActiveTab);
 
       case 'prayer':
@@ -381,10 +367,13 @@ class _AppRootState extends State<AppRoot> {
         return HajjUmrahSection(selectedCity: selectedCity);
 
       case 'quran':
-        return QuranSection();
+        return const QuranSection();
+
+      case 'quran_shikkha':
+        return QuranShikkhaSection(setActiveTab: setActiveTab);
 
       case 'hadith':
-        return HadithSection();
+        return const HadithSection();
 
       case 'telawat':
         return const TelawatSection();
@@ -396,16 +385,19 @@ class _AppRootState extends State<AppRoot> {
         return const BoyanSection();
 
       case 'dua':
-        return DuaSection();
+        return const DuaSection();
       case 'asmaul_husna':
         return AsmaulHusnaSection(setActiveTab: setActiveTab);
 
       case 'settings':
-        return const Center(
-          child: Text(
-            'সেটিংস সেকশন খুব শীঘ্রই আসছে',
-            style: TextStyle(fontSize: 18),
-          ),
+        return PrayerSettingsSection(
+          selectedCity: selectedCity,
+          setSelectedCity: setSelectedCity,
+          calculationMethod: calculationMethod,
+          setCalculationMethod: setCalculationMethod,
+          isDarkTheme: isDarkTheme,
+          onMuteChanged: _rescheduleAzanNotifications,
+          setActiveTab: setActiveTab,
         );
       case 'calendar':
         return CalendarSection(selectedCity: selectedCity);
@@ -435,6 +427,14 @@ class _AppRootState extends State<AppRoot> {
 
       case 'profile':
         return ProfileSection(setActiveTab: setActiveTab);
+      case 'mosque':
+        return MosqueSection(
+          selectedCity: selectedCity,
+          setActiveTab: setActiveTab,
+        );
+
+      case 'quiz':
+        return QuizSection(setActiveTab: setActiveTab);
 
       case 'bibidh':
         return BibidhSection(setActiveTab: setActiveTab);
