@@ -7,10 +7,10 @@ class BibidhSection extends StatelessWidget {
 
   static const List<Map<String, dynamic>> _bibidhModules = [
     {'title': 'কিবলা', 'emoji': '🧭', 'tab': 'qibla'},
-    {'title': 'মসজিদ খুঁজি', 'emoji': '📍'},
+    {'title': 'মসজিদ খুঁজি', 'emoji': '📍', 'tab': 'mosque'},
     {'title': 'আমার মসজিদ', 'emoji': '🕌'},
     {'title': 'আসমাউল হুসনা', 'emoji': '📿', 'tab': 'asmaul_husna'},
-    {'title': 'লাইভ', 'emoji': '📺'},
+    {'title': 'লাইভ', 'emoji': '📺', 'tab': 'live'},
     {'title': 'রোযা', 'emoji': '🌙', 'tab': 'fasting'},
     {'title': 'সুন্নাহ', 'emoji': '☀️', 'tab': 'sunnah'},
     {'title': 'ইসলামিক নাম', 'emoji': '📛', 'tab': 'islamic_names'},
