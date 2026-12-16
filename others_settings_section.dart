@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class OthersSettingsSection extends StatelessWidget {
   final void Function(String tab)? setActiveTab;
@@ -73,6 +77,11 @@ class OthersSettingsSection extends StatelessWidget {
 
   void _handleTap(BuildContext context, String action) {
     switch (action) {
+      case 'theme':
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const ThemeSettingsScreen()),
+        );
+        return;
       case 'azan_debug':
         if (setActiveTab != null) setActiveTab!('azan_debug');
         return;
@@ -215,11 +224,11 @@ class OthersSettingsSection extends StatelessWidget {
             child: const Icon(Icons.mosque, color: Color(0xFF236B34), size: 30),
           ),
           const SizedBox(width: 14),
-          Expanded(
+          const Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   appName,
                   style: TextStyle(
                     color: Colors.white,
@@ -227,10 +236,10 @@ class OthersSettingsSection extends StatelessWidget {
                     fontSize: 16,
                   ),
                 ),
-                const SizedBox(height: 4),
+                SizedBox(height: 4),
                 Text(
                   'সংস্করণ $appVersion',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Color(0xFFC8E6C9),
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -285,6 +294,214 @@ class OthersSettingsSection extends StatelessWidget {
             const Icon(Icons.chevron_right, color: Colors.grey, size: 20),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// mode: auto | system | light | dark
+final ValueNotifier<String> themeMode = ValueNotifier('light');
+
+// (id, নাম, ওপরের বারের রঙ, পাতার রঙ)
+const lightPalettes = [
+  ('classic', 'ক্লাসিক', Color(0xFF3F6355), Color(0xFFEEF2F1)),
+  ('mint', 'মিন্ট', Color(0xFF579457), Color(0xFFF4F8F4)),
+  ('sand', 'স্যান্ড', Color(0xFFBDB9AF), Color(0xFFE8E5DA)),
+];
+const darkPalettes = [
+  ('midnight', 'মিডনাইট', Color(0xFF020617), Color(0xFF020617)),
+  ('maroon', 'মেরুন', Color(0xFF2E0A18), Color(0xFF420D22)),
+  ('teal', 'ডিপ টিল', Color(0xFF073B3B), Color(0xFF0B5252)),
+  ('emerald', 'এমারেল্ড', Color(0xFF12482A), Color(0xFF1E6A3C)),
+];
+final ValueNotifier<String> lightPalette = ValueNotifier('classic');
+final ValueNotifier<String> darkPalette = ValueNotifier('midnight');
+
+Future<void> setPalette(bool dark, String id) async {
+  (dark ? darkPalette : lightPalette).value = id;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(dark ? 'nur_dark_palette' : 'nur_light_palette', id);
+}
+
+Future<void> setThemeMode(String mode) async {
+  themeMode.value = mode;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString('nur_theme', mode);
+}
+
+/// পুরো অ্যাপে থিম বসায়
+class ThemeHost extends StatefulWidget {
+  final Widget child;
+  const ThemeHost({super.key, required this.child});
+
+  @override
+  State<ThemeHost> createState() => _ThemeHostState();
+}
+
+class _ThemeHostState extends State<ThemeHost> {
+  // সেভ করা শহর না থাকলে মিলান
+  double _lat = 45.4642;
+  double _lng = 9.19;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    themeMode.addListener(_refresh);
+    lightPalette.addListener(_refresh);
+    darkPalette.addListener(_refresh);
+    _load();
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    themeMode.removeListener(_refresh);
+    lightPalette.removeListener(_refresh);
+    darkPalette.removeListener(_refresh);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final city = prefs.getString('nur_city');
+    if (city != null) {
+      final json = jsonDecode(city);
+      _lat = (json['lat'] as num).toDouble();
+      _lng = (json['lng'] as num).toDouble();
+    }
+    themeMode.value = prefs.getString('nur_theme') ?? 'light';
+    lightPalette.value = prefs.getString('nur_light_palette') ?? 'classic';
+    darkPalette.value = prefs.getString('nur_dark_palette') ?? 'midnight';
+    _refresh();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  // সূর্য দিগন্তের নিচে কিনা (আনুমানিক হিসাব)
+  bool _isNight() {
+    final now = DateTime.now().toUtc();
+    final day = now.difference(DateTime.utc(now.year)).inDays + 1;
+    const rad = math.pi / 180;
+    final decl = -23.44 * rad * math.cos(2 * math.pi * (day + 10) / 365);
+    final hours = now.hour + now.minute / 60;
+    final hourAngle = (15 * (hours - 12) + _lng) * rad;
+    final sinAlt = math.sin(_lat * rad) * math.sin(decl) +
+        math.cos(_lat * rad) * math.cos(decl) * math.cos(hourAngle);
+    return sinAlt < math.sin(-0.833 * rad);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = switch (themeMode.value) {
+      'dark' => true,
+      'auto' => _isNight(),
+      'system' => MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+      _ => false,
+    };
+
+    final list = dark ? darkPalettes : lightPalettes;
+    final id = dark ? darkPalette.value : lightPalette.value;
+    final palette =
+        list.firstWhere((p) => p.$1 == id, orElse: () => list.first);
+
+    return Theme(
+      data: ThemeData(
+        scaffoldBackgroundColor: palette.$4,
+        appBarTheme: AppBarTheme(backgroundColor: palette.$3),
+        brightness: dark ? Brightness.dark : Brightness.light,
+        fontFamily: 'NotoSansBengali',
+        useMaterial3: true,
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+/// থিম বাছাইয়ের পাতা
+class ThemeSettingsScreen extends StatelessWidget {
+  const ThemeSettingsScreen({super.key});
+
+  static const _options = [
+    ('auto', 'অটো থিম', 'দিনে লাইট, রাতে ডার্ক', Icons.brightness_auto),
+    ('system', 'সিস্টেম থিম', 'ফোনের মোড অনুযায়ী', Icons.phone_android),
+    ('light', 'লাইট থিম', 'সবসময় লাইট', Icons.light_mode),
+    ('dark', 'ডার্ক থিম', 'সবসময় ডার্ক', Icons.dark_mode),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('থিম পরিবর্তন করুন')),
+      body: ValueListenableBuilder<String>(
+        valueListenable: themeMode,
+        builder: (context, mode, _) => ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            for (final (value, title, subtitle, icon) in _options)
+              Card(
+                child: ListTile(
+                  leading: Icon(icon),
+                  title: Text(title),
+                  subtitle: Text(subtitle),
+                  trailing: Icon(
+                    mode == value
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                  ),
+                  onTap: () => setThemeMode(value),
+                ),
+              ),
+            _swatches('লাইট থিমের রঙ', lightPalettes, lightPalette, false),
+            _swatches('ডার্ক থিমের রঙ', darkPalettes, darkPalette, true),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _swatches(
+    String title,
+    List<(String, String, Color, Color)> list,
+    ValueNotifier<String> selected,
+    bool dark,
+  ) {
+    return ValueListenableBuilder<String>(
+      valueListenable: selected,
+      builder: (context, current, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+            child: Text(title),
+          ),
+          Wrap(
+            spacing: 14,
+            runSpacing: 10,
+            children: [
+              for (final (id, name, color, _) in list)
+                InkWell(
+                  onTap: () => setPalette(dark, id),
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        radius: 26,
+                        backgroundColor: color,
+                        child: current == id
+                            ? const Icon(Icons.check, color: Colors.white)
+                            : null,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(name, style: const TextStyle(fontSize: 12)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
