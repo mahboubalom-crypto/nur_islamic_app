@@ -35,6 +35,7 @@ import 'prayer_section.dart';
 import 'azan_notification_service.dart';
 import 'registration_screen.dart';
 import 'quran_shikkha_section.dart';
+import 'bookmarks_section.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart'
@@ -290,7 +291,8 @@ class _AppRootState extends State<AppRoot> {
   Widget build(BuildContext context) {
     if (!_prefsLoaded) {
       return Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        backgroundColor:
+            Theme.of(context).scaffoldBackgroundColor,
       );
     }
 
@@ -306,7 +308,8 @@ class _AppRootState extends State<AppRoot> {
     final prayerTimes = getPrayerTimes();
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor:
+          Theme.of(context).scaffoldBackgroundColor,
       appBar: NavbarHeader(
         selectedCity: selectedCity,
         setSelectedCity: setSelectedCity,
@@ -435,6 +438,9 @@ class _AppRootState extends State<AppRoot> {
 
       case 'quiz':
         return QuizSection(setActiveTab: setActiveTab);
+
+      case 'bookmark':
+        return BookmarksSection(setActiveTab: setActiveTab);
 
       case 'bibidh':
         return BibidhSection(setActiveTab: setActiveTab);
