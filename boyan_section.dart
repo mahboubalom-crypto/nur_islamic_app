@@ -1,5 +1,10 @@
+import 'dart:io';
+
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 /// একটি বয়ানের তথ্য
 class BoyanItem {
@@ -55,8 +60,111 @@ final List<BoyanItem> boyanList = [
   ),
 ];
 
-class BoyanSection extends StatelessWidget {
+// ==========================================================
+// ডাউনলোড — ফোনে ফাইল রাখা, দেখা ও মোছা।
+// অর্ধেক ডাউনলোড হলে ফাইলটা রাখা হয় না (.part ফাইল মুছে যায়)।
+// ==========================================================
+class BoyanDownloads {
+  static String _name(BoyanItem i) => Uri.parse(i.audioUrl)
+      .pathSegments
+      .last
+      .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+
+  static Future<File?> file(BoyanItem i) async {
+    if (kIsWeb) return null;
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/boyan/${_name(i)}');
+  }
+
+  static Future<bool> exists(BoyanItem i) async {
+    try {
+      final f = await file(i);
+      return f != null && await f.exists();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> download(
+    BoyanItem i,
+    void Function(double) onProgress,
+  ) async {
+    final f = await file(i);
+    if (f == null) throw Exception('এই সুবিধা শুধু ফোনে চলে');
+    await f.parent.create(recursive: true);
+    final tmp = File('${f.path}.part');
+    final client = http.Client();
+
+    try {
+      final res = await client.send(http.Request('GET', Uri.parse(i.audioUrl)));
+      if (res.statusCode != 200) throw Exception('সার্ভার ${res.statusCode}');
+      final total = res.contentLength ?? 0;
+      var got = 0;
+      final sink = tmp.openWrite();
+      try {
+        await for (final chunk in res.stream) {
+          sink.add(chunk);
+          got += chunk.length;
+          if (total > 0) onProgress(got / total);
+        }
+      } finally {
+        await sink.close();
+      }
+      await tmp.rename(f.path);
+    } catch (e) {
+      if (await tmp.exists()) await tmp.delete();
+      rethrow;
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<void> delete(BoyanItem i) async {
+    final f = await file(i);
+    if (f != null && await f.exists()) await f.delete();
+  }
+}
+
+class BoyanSection extends StatefulWidget {
   const BoyanSection({super.key});
+
+  @override
+  State<BoyanSection> createState() => _BoyanSectionState();
+}
+
+class _BoyanSectionState extends State<BoyanSection> {
+  final Set<String> _downloaded = {};
+  final Map<String, double> _progress = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _checkDownloaded();
+  }
+
+  Future<void> _checkDownloaded() async {
+    for (final item in boyanList) {
+      if (await BoyanDownloads.exists(item)) _downloaded.add(item.audioUrl);
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _download(BoyanItem item) async {
+    setState(() => _progress[item.audioUrl] = 0);
+    try {
+      await BoyanDownloads.download(item, (p) {
+        if (mounted) setState(() => _progress[item.audioUrl] = p);
+      });
+      _downloaded.add(item.audioUrl);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ডাউনলোড হয়নি: $e')),
+        );
+      }
+    }
+    if (mounted) setState(() => _progress.remove(item.audioUrl));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +232,29 @@ class BoyanSection extends StatelessWidget {
     );
   }
 
+  Widget _downloadIcon(BoyanItem item) {
+    final progress = _progress[item.audioUrl];
+    if (progress != null) {
+      return SizedBox(
+        width: 26,
+        height: 26,
+        child: CircularProgressIndicator(
+          value: progress > 0 ? progress : null,
+          strokeWidth: 2.5,
+          color: Colors.teal[300],
+        ),
+      );
+    }
+    if (_downloaded.contains(item.audioUrl)) {
+      return const Icon(Icons.check_circle, color: Colors.green, size: 26);
+    }
+    return InkWell(
+      onTap: () => _download(item),
+      child: Icon(Icons.download_for_offline_outlined,
+          color: Colors.grey[400], size: 26),
+    );
+  }
+
   Widget _buildBoyanCard(BuildContext context, BoyanItem item) {
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -185,6 +316,8 @@ class BoyanSection extends StatelessWidget {
                 ],
               ),
             ),
+            _downloadIcon(item),
+            const SizedBox(width: 10),
             Icon(
               Icons.play_circle_outline,
               color: Colors.grey[400],
@@ -197,7 +330,115 @@ class BoyanSection extends StatelessWidget {
   }
 }
 
-/// বয়ান প্লেয়ার পেজ — audioplayers প্যাকেজ ব্যবহার করে
+// ==========================================================
+// ডাউনলোডকৃত বয়ান — প্রোফাইল থেকে খোলে
+// ==========================================================
+class DownloadedBoyanSection extends StatefulWidget {
+  final void Function(String tab) setActiveTab;
+
+  const DownloadedBoyanSection({super.key, required this.setActiveTab});
+
+  @override
+  State<DownloadedBoyanSection> createState() => _DownloadedBoyanSectionState();
+}
+
+class _DownloadedBoyanSectionState extends State<DownloadedBoyanSection> {
+  List<BoyanItem> _items = [];
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final list = <BoyanItem>[];
+    for (final item in boyanList) {
+      if (await BoyanDownloads.exists(item)) list.add(item);
+    }
+    if (!mounted) return;
+    setState(() {
+      _items = list;
+      _loaded = true;
+    });
+  }
+
+  Future<void> _delete(BoyanItem item) async {
+    await BoyanDownloads.delete(item);
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = isDark ? Colors.white : const Color(0xFF1F2937);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            IconButton(
+              icon: Icon(Icons.arrow_back, color: textColor),
+              onPressed: () => widget.setActiveTab('profile'),
+            ),
+            Text(
+              'ডাউনলোডকৃত বয়ান',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: textColor,
+              ),
+            ),
+          ],
+        ),
+        if (!_loaded)
+          const Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_items.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 80),
+            child: Column(
+              children: [
+                Icon(Icons.download_for_offline_outlined,
+                    size: 80, color: textColor.withValues(alpha: 0.4)),
+                const SizedBox(height: 14),
+                Text(
+                  kIsWeb
+                      ? 'ডাউনলোড শুধু ফোনে চলে।'
+                      : 'কোনো ডাউনলোডকৃত বয়ান নেই।',
+                  style: TextStyle(fontSize: 16, color: textColor),
+                ),
+              ],
+            ),
+          )
+        else
+          for (final item in _items)
+            Card(
+              child: ListTile(
+                leading: Icon(item.icon, color: Colors.teal),
+                title: Text(item.title, style: const TextStyle(fontSize: 14)),
+                subtitle: Text(item.speaker),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _delete(item),
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => BoyanPlayerPage(item: item),
+                  ),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+/// বয়ান প্লেয়ার পেজ — ডাউনলোড করা থাকলে ফোনের ফাইল থেকে চলে
 class BoyanPlayerPage extends StatefulWidget {
   final BoyanItem item;
 
@@ -257,7 +498,13 @@ class _BoyanPlayerPageState extends State<BoyanPlayerPage> {
         await _player.resume();
       } else {
         setState(() => _isLoading = true);
-        await _player.play(UrlSource(widget.item.audioUrl));
+        final f = await BoyanDownloads.file(widget.item);
+        final local = (f != null && await f.exists()) ? f.path : null;
+        await _player.play(
+          local != null
+              ? DeviceFileSource(local)
+              : UrlSource(widget.item.audioUrl),
+        );
       }
     } catch (e) {
       setState(() {
@@ -333,7 +580,6 @@ class _BoyanPlayerPageState extends State<BoyanPlayerPage> {
               ),
             ),
             const SizedBox(height: 30),
-
             if (_errorMessage != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
@@ -343,8 +589,6 @@ class _BoyanPlayerPageState extends State<BoyanPlayerPage> {
                   style: const TextStyle(color: Colors.redAccent, fontSize: 12),
                 ),
               ),
-
-            // সিক বার
             SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 4,
@@ -381,10 +625,7 @@ class _BoyanPlayerPageState extends State<BoyanPlayerPage> {
                 ],
               ),
             ),
-
             const SizedBox(height: 20),
-
-            // প্লে/পজ বাটন
             InkWell(
               onTap: _isLoading ? null : _togglePlayPause,
               borderRadius: BorderRadius.circular(50),
