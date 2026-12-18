@@ -1003,7 +1003,7 @@ class _HomeSectionState extends State<HomeSection> {
       {'label': 'কিতাব', 'icon': '📚', 'tab': 'boyan'},
       {'label': 'হাদীস', 'icon': '📜', 'tab': 'hadith'},
       {'label': 'প্রবন্ধ', 'icon': '✍️', 'tab': 'bibidh'},
-      {'label': 'বয়ান', 'icon': '🎙️', 'tab': 'boyan'},
+      {'label': 'বয়ান', 'icon': '🎙️', 'tab': 'bokta'},
       {'label': 'কুরআন শিক্ষা', 'icon': '🎓', 'tab': 'quran'},
       {'label': 'নামায শিক্ষা', 'icon': '🕌', 'tab': 'namaz'},
       {'label': 'দু\'আ ও জিকির', 'icon': '🤲', 'tab': 'dua'},
