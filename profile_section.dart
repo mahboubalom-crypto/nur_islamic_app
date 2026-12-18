@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'registration_screen.dart';
 
 class ProfileSection extends StatefulWidget {
@@ -91,11 +92,12 @@ class _ProfileSectionState extends State<ProfileSection> {
 
   // স্কিপ করা ব্যবহারকারী পরে এখান থেকে নিবন্ধন করতে পারবেন।
   void _openRegistration() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     Navigator.of(context)
         .push(
           MaterialPageRoute(
             builder: (routeContext) => RegistrationScreen(
-              isDarkTheme: false,
+              isDarkTheme: isDark,
               onFinished: () => Navigator.of(routeContext).pop(),
             ),
           ),
@@ -103,8 +105,57 @@ class _ProfileSectionState extends State<ProfileSection> {
         .then((_) => _loadProfile());
   }
 
+  // লগ আউট: এই ফোনে রাখা নাম, মোবাইল ও ইমেইল মুছে ফেলে।
+  Future<void> _confirmLogout() async {
+    if (!_isRegistered) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('আপনি নিবন্ধিত নন')),
+      );
+      return;
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('লগ আউট'),
+        content: const Text(
+          'লগ আউট করলে নাম, মোবাইল নম্বর ও ইমেইল এই ফোন থেকে মুছে যাবে। '
+          'বুকমার্ক ও সেটিংস থাকবে।',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('বাতিল'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('লগ আউট'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(RegistrationStore.nameKey);
+    await prefs.remove(RegistrationStore.phoneKey);
+    await prefs.remove(RegistrationStore.emailKey);
+    // স্ক্রিনটা যেন জোর করে আবার না আসে — "এড়িয়ে যান" ধরা হয়
+    await prefs.setBool(RegistrationStore.skippedKey, true);
+    await prefs.setBool(RegistrationStore.doneKey, true);
+
+    await _loadProfile();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('লগ আউট হয়েছে')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return ListView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -114,9 +165,11 @@ class _ProfileSectionState extends State<ProfileSection> {
         const SizedBox(height: 14),
         Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: isDark ? const Color(0xFF0F172A) : Colors.white,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE1E6E4)),
+            border: Border.all(
+              color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE1E6E4),
+            ),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.03),
@@ -127,8 +180,9 @@ class _ProfileSectionState extends State<ProfileSection> {
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
-            children:
-                _menuItems.map((item) => _buildMenuRow(context, item)).toList(),
+            children: _menuItems
+                .map((item) => _buildMenuRow(context, item, isDark))
+                .toList(),
           ),
         ),
         const SizedBox(height: 12),
@@ -262,11 +316,16 @@ class _ProfileSectionState extends State<ProfileSection> {
     );
   }
 
-  Widget _buildMenuRow(BuildContext context, Map<String, dynamic> item) {
+  Widget _buildMenuRow(
+      BuildContext context, Map<String, dynamic> item, bool isDark) {
     final bool isLogout = item['title'] == 'লগ আউট';
 
     return InkWell(
       onTap: () {
+        if (isLogout) {
+          _confirmLogout();
+          return;
+        }
         final action = item['action'] as String?;
         if (action != null) {
           widget.setActiveTab(action);
@@ -274,7 +333,7 @@ class _ProfileSectionState extends State<ProfileSection> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                isLogout ? 'লগ আউট ফিচারটি শীঘ্রই আসছে' : 'শীঘ্রই আসছে',
+                'শীঘ্রই আসছে',
               ),
               duration: const Duration(seconds: 1),
             ),
@@ -283,9 +342,12 @@ class _ProfileSectionState extends State<ProfileSection> {
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           border: Border(
-            bottom: BorderSide(color: Color(0xFFEFF2F1), width: 1),
+            bottom: BorderSide(
+              color: isDark ? const Color(0xFF1E293B) : const Color(0xFFEFF2F1),
+              width: 1,
+            ),
           ),
         ),
         child: Row(
@@ -305,7 +367,9 @@ class _ProfileSectionState extends State<ProfileSection> {
               child: Text(
                 item['title'] as String,
                 style: TextStyle(
-                  color: isLogout ? Colors.red : const Color(0xFF1F2937),
+                  color: isLogout
+                      ? Colors.red
+                      : (isDark ? Colors.white : const Color(0xFF1F2937)),
                   fontWeight: FontWeight.w600,
                   fontSize: 14.5,
                 ),
