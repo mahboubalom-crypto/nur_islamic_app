@@ -48,9 +48,9 @@ class _ProfileSectionState extends State<ProfileSection> {
       'action': null,
     },
     {
-      'title': 'ডাউনলোডকৃত কিতাব',
-      'emoji': '📚',
-      'action': null,
+      'title': 'ডাউনলোডকৃত বয়ান',
+      'emoji': '📥',
+      'action': 'downloads',
     },
     {
       'title': 'নামাযের সেটিংস',
