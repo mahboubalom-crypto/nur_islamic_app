@@ -24,7 +24,7 @@ class _ProfileSectionState extends State<ProfileSection> {
     {
       'title': 'বুকমার্ক',
       'emoji': '🔖',
-      'action': null,
+      'action': 'bookmark',
     },
     {
       'title': 'মাসাইল জিজ্ঞাসা',
