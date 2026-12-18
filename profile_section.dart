@@ -60,7 +60,7 @@ class _ProfileSectionState extends State<ProfileSection> {
     {
       'title': 'ফিডব্যাক',
       'emoji': '⭐',
-      'action': null,
+      'action': 'feedback',
     },
     {
       'title': 'লগ আউট',
