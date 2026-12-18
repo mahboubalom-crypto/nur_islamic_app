@@ -443,6 +443,9 @@ class _AppRootState extends State<AppRoot> {
       case 'feedback':
         return FeedbackSection(setActiveTab: setActiveTab);
 
+      case 'downloads':
+        return DownloadedBoyanSection(setActiveTab: setActiveTab);
+
       case 'bookmark':
         return BookmarksSection(setActiveTab: setActiveTab);
 
