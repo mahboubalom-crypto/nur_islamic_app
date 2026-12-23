@@ -15,17 +15,15 @@ import 'azan_alarm_screen.dart';
 // AzanNotificationService
 //
 // অ্যাপ বন্ধ/ব্যাকগ্রাউন্ড থাকলেও নামাজের ওয়াক্ত হলে notification-এ
-// আজান বাজানোর জন্য দায়ী। প্রতিদিন আজ + আগামীকালের ৫ ওয়াক্তের
-// notification schedule করে (device timezone অনুযায়ী)।
+// আজান বাজানোর জন্য দায়ী। প্রতিদিন ৫ ওয়াক্ত (ফজর, যোহর, আসর,
+// মাগরিব, এশা), আগামী ৭ দিনের জন্য একসাথে schedule করে রাখে —
+// তাই অ্যাপ কয়েকদিন না খুললেও আজান আসবে।
 //
-// ⚠️ গুরুত্বপূর্ণ: android/app/src/main/res/raw/adhan.mp3 ফাইলটা
-// আলাদাভাবে বসাতে হবে (assets/audio/adhan.mp3 থেকে কপি করে)।
-// notification sound শুধু res/raw থেকেই কাজ করে, Flutter asset থেকে না।
-// ==========================================================
-// ==========================================================
-// আজানের ভয়েস অপশন — প্রতিটার জন্য res/raw এ আলাদা mp3 লাগবে,
-// আর প্রতিটার জন্য আলাদা notification channel (Android channel
-// sound একবার সেট হলে বদলানো যায় না, তাই আলাদা channel দরকার)।
+// আজানের আওয়াজ আসে notification channel-এর সাউন্ড থেকে, যা
+// android/app/src/main/res/raw/ ফোল্ডারের adhan_makkah.mp3,
+// adhan_madina.mp3, adhan_bangladesh.mp3 ফাইল ব্যবহার করে।
+// notification-এ ট্যাপ করলে আজানের পর্দা খোলে এবং audio/ ফোল্ডারের
+// একই নামের ফাইল লুপে বাজে (না থাকলে audio/adhan.mp3)।
 // ==========================================================
 class AzanVoiceOption {
   final String id;
@@ -38,7 +36,14 @@ class AzanVoiceOption {
     required this.rawResourceName,
   });
 
-  String get channelId => 'azan_channel_$id';
+  // Android-এ একবার তৈরি হওয়া channel-এর সাউন্ড বদলানো যায় না। আগে
+  // কোনো channel সাউন্ড ফাইল ছাড়া তৈরি হয়ে গেলে সেটা চিরকাল নীরব
+  // থেকে যায়। তাই এই নতুন (v2) id দিয়ে একদম নতুন channel বানানো হয়।
+  String get channelId => 'azan_v3_channel_$id';
+
+  // পুরনো channel id — init()-এ এগুলো মুছে ফেলা হয়।
+  String get previousChannelId => 'azan_v2_channel_$id';
+  String get legacyChannelId => 'azan_channel_$id';
 }
 
 const List<AzanVoiceOption> azanVoiceOptions = [
@@ -70,7 +75,9 @@ class AzanNotificationService {
   // AzanAlarmScreen push করা হবে।
   GlobalKey<NavigatorState>? navigatorKey;
 
-  final AudioPlayer _alarmPlayer = AudioPlayer();
+  // prefix = '' — এই প্রজেক্টে ফোল্ডার আছে 'audio/'-তে, ডিফল্ট 'assets/audio/'
+  // এ নয় (prayer_section.dart-এও একই ভাবে করা আছে)।
+  final AudioPlayer _alarmPlayer = AudioPlayer()..audioCache.prefix = '';
   bool _isAlarmPlaying = false;
 
   // আজানের পর্দা খোলার পর এতক্ষণ (সেকেন্ড) পরে নিজে থেকে বন্ধ হয়ে যাবে,
@@ -86,6 +93,19 @@ class AzanNotificationService {
   static const String defaultAzanVoiceId = 'madina';
   static const String muteValue = 'none';
   static const String debugScheduleLogKey = 'nur_azan_debug_schedule_log';
+  static const String debugPlayLogKey = 'nur_azan_debug_play_log';
+
+  // নির্দিষ্ট ভয়েস ফাইল (audio/adhan_xxx.mp3) না পাওয়া গেলে এই ফাইলটা
+  // বাজবে।
+  static const String fallbackAzanAsset = 'audio/adhan.mp3';
+
+  // আগামী কত দিনের আজান আগে থেকে schedule করে রাখা হবে।
+  static const int azanScheduleDays = 7;
+
+  // আজানের notification-এর ID এই রেঞ্জে রাখা হয়, যাতে অ্যালার্ম ঘড়ির
+  // notification-এর ID-এর সাথে ধাক্কা না লাগে। ID = base + দিন*10 + ওয়াক্ত।
+  static const int azanNotificationIdBase = 50000;
+  static const int azanTestNotificationId = 59999;
 
   Future<void> init() async {
     if (_initialized) return;
@@ -106,9 +126,12 @@ class AzanNotificationService {
     final androidImpl = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
 
-    // প্রতিটা আজান ভয়েসের জন্য আলাদা channel — যাতে ইউজার সেটিংসে
-    // ভয়েস বদলালে সঠিক sound-ওয়ালা channel ব্যবহার করা যায়।
+    // প্রতিটা আজান ভয়েসের জন্য আলাদা channel। পুরনো channel মুছে নতুন
+    // (v2) channel বানানো হয়, যাতে সাউন্ড ফাইল থেকে ঠিকঠাক নেওয়া হয়।
     for (final voice in azanVoiceOptions) {
+      await androidImpl?.deleteNotificationChannel(voice.legacyChannelId);
+      await androidImpl?.deleteNotificationChannel(voice.previousChannelId);
+
       final channel = AndroidNotificationChannel(
         voice.channelId,
         '$channelName (${voice.labelBangla})',
@@ -116,6 +139,9 @@ class AzanNotificationService {
         importance: Importance.max,
         playSound: true,
         sound: RawResourceAndroidNotificationSound(voice.rawResourceName),
+        // অ্যালার্ম স্ট্রিমে বাজে — ফোন সাইলেন্ট/ভাইব্রেট মোডে থাকলেও আজান বাজবে
+        // (শুধু অ্যালার্মের ভলিউম ০ বা Do Not Disturb-এ অ্যালার্ম বন্ধ থাকলে নয়)।
+        audioAttributesUsage: AudioAttributesUsage.alarm,
       );
       await androidImpl?.createNotificationChannel(channel);
     }
@@ -124,16 +150,16 @@ class AzanNotificationService {
     await androidImpl?.requestExactAlarmsPermission();
 
     // আজানের সময় ফোনের স্ক্রিন নিজে থেকে জ্বলবে না (fullScreenIntent
-    // ব্যবহার করা হয় না), তাই এখানে full-screen পারমিশন চাওয়ার দরকার নেই।
+    // ব্যবহার করা হয় না), তাই full-screen পারমিশন চাওয়ার দরকার নেই।
 
     _initialized = true;
   }
 
   // ==========================================================
   // অ্যাপ বন্ধ অবস্থায় (terminated) notification ট্যাপ করে অ্যাপ খোলা
-  // হলে flutter_local_notifications-এর সাধারণ callback কাজ করে না —
-  // main()-এ app শুরু হওয়ার পর এই মেথডটা কল করে চেক করতে হয় অ্যাপ
-  // কি কোনো notification ট্যাপ করে খোলা হয়েছে কিনা।
+  // হলে সাধারণ callback কাজ করে না — main()-এ app শুরু হওয়ার পর এই
+  // মেথডটা কল করে চেক করতে হয় অ্যাপ কোনো notification ট্যাপ করে খোলা
+  // হয়েছে কিনা।
   // ==========================================================
   Future<void> checkAppLaunchFromNotification() async {
     if (!_initialized) await init();
@@ -146,6 +172,15 @@ class AzanNotificationService {
         _handleNotificationPayload(details.notificationResponse!.payload);
       });
     }
+  }
+
+  // ==========================================================
+  // আসরের জন্য একটাই আজান: হানাফি চালু থাকলে হানাফি, নইলে শাফেয়ী।
+  // এতে প্রতিদিন ঠিক ৫ বার আজান আসে, আসরে দুইবার না।
+  // ==========================================================
+  String _effectiveAsrKey(Map<String, String> choices) {
+    final hanafiChoice = choices['asr_hanafi'] ?? defaultAzanVoiceId;
+    return hanafiChoice != muteValue ? 'asr_hanafi' : 'asr_shafi';
   }
 
   // ==========================================================
@@ -185,26 +220,23 @@ class AzanNotificationService {
         'maghrib': today.maghrib,
         'isha': today.isha,
       };
-      final orderedKeys = [
-        'fajr',
-        'dhuhr',
-        'asr_shafi',
-        'asr_hanafi',
-        'maghrib',
-        'isha'
-      ];
       final orderedNames = {
         'fajr': 'ফজর',
         'dhuhr': 'যোহর',
-        'asr_shafi': 'আসর (শাফেয়ী)',
-        'asr_hanafi': 'আসর (হানাফি)',
+        'asr_shafi': 'আসর',
+        'asr_hanafi': 'আসর',
         'maghrib': 'মাগরিব',
         'isha': 'এশা',
       };
 
-      final currentIndex = orderedKeys.indexOf(prayerKey);
-      final nextIndex = (currentIndex + 1) % orderedKeys.length;
-      final nextKey = orderedKeys[nextIndex];
+      // ৫ ওয়াক্তের ক্রম — আসরের জায়গায় যেটা সত্যিই schedule হয়েছে সেটা।
+      final choices = await getPrayerVoiceChoices();
+      final asrKey = _effectiveAsrKey(choices);
+      final orderedKeys = ['fajr', 'dhuhr', asrKey, 'maghrib', 'isha'];
+      final currentKey = prayerKey.startsWith('asr') ? asrKey : prayerKey;
+
+      final currentIndex = orderedKeys.indexOf(currentKey);
+      final nextKey = orderedKeys[(currentIndex + 1) % orderedKeys.length];
 
       final now = DateTime.now();
       final currentTimeStr =
@@ -273,19 +305,60 @@ class AzanNotificationService {
   }
 
   // ==========================================================
-  // আজানের mp3 (Flutter asset হিসেবে assets/audio/<name>.mp3 তে
-  // থাকতে হবে) লুপে বাজানো শুরু করে, ব্যবহারকারী স্লাইড করে বন্ধ না
-  // করা পর্যন্ত (বা auto-close সময় পর্যন্ত) চলতেই থাকবে।
+  // আজানের mp3 (audio/<name>.mp3) লুপে বাজানো শুরু করে, ব্যবহারকারী
+  // বন্ধ না করা পর্যন্ত (বা auto-close সময় পর্যন্ত) চলতেই থাকবে।
+  // নির্দিষ্ট ভয়েস ফাইল না পেলে audio/adhan.mp3-তে fallback করে, আর কী
+  // হলো সেটা debug log-এ লিখে রাখে।
   // ==========================================================
   Future<void> playAlarmLoop(String rawResourceName) async {
     if (_isAlarmPlaying) return;
     _isAlarmPlaying = true;
+
+    final playLog = <String>['Play চেষ্টা: ${DateTime.now()}'];
+
     try {
+      // অ্যালার্ম স্ট্রিম — সাইলেন্ট মোডেও বাজে।
+      await _alarmPlayer.setAudioContext(
+        AudioContext(
+          android: AudioContextAndroid(
+            isSpeakerphoneOn: false,
+            stayAwake: false,
+            contentType: AndroidContentType.music,
+            usageType: AndroidUsageType.alarm,
+            audioFocus: AndroidAudioFocus.gain,
+          ),
+        ),
+      );
       await _alarmPlayer.setReleaseMode(ReleaseMode.loop);
-      await _alarmPlayer.play(AssetSource('audio/$rawResourceName.mp3'));
-    } catch (_) {
+    } catch (e) {
+      playLog.add('Audio context সেট ব্যর্থ: $e');
+    }
+
+    final candidates = <String>[
+      'audio/$rawResourceName.mp3',
+      fallbackAzanAsset,
+    ];
+
+    var started = false;
+    for (final path in candidates) {
+      try {
+        await _alarmPlayer.play(AssetSource(path));
+        playLog.add('✅ বাজছে: $path');
+        started = true;
+        break;
+      } catch (e) {
+        playLog.add('❌ ব্যর্থ: $path — $e');
+      }
+    }
+
+    if (!started) {
       _isAlarmPlaying = false;
     }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(debugPlayLogKey, playLog.join('\n'));
+    } catch (_) {}
   }
 
   Future<void> stopAlarmLoop() async {
@@ -327,13 +400,35 @@ class AzanNotificationService {
   }
 
   // ==========================================================
-  // আজ + আগামীকালের ৫ ওয়াক্তের notification schedule করে।
+  // শুধু আজানের notification বাতিল করে — যেগুলোর payload-এ 'voiceRaw'
+  // আছে। অ্যালার্ম ঘড়ির notification ছোঁয়া হয় না।
+  // ==========================================================
+  Future<int> _cancelAzanNotifications() async {
+    var cancelled = 0;
+    final pending = await _plugin.pendingNotificationRequests();
+    for (final request in pending) {
+      final payload = request.payload;
+      if (payload == null) continue;
+      try {
+        final data = jsonDecode(payload);
+        if (data is Map && data.containsKey('voiceRaw')) {
+          await _plugin.cancel(request.id);
+          cancelled++;
+        }
+      } catch (_) {
+        // payload JSON না হলে (যেমন অ্যালার্মের সাধারণ id) ছোঁয়া হয় না।
+      }
+    }
+    return cancelled;
+  }
+
+  // ==========================================================
+  // আগামী ৭ দিনের প্রতিদিনের ৫ ওয়াক্তের notification schedule করে।
   // প্রতিবার app open/city change/mute toggle হলে এটা কল করা উচিত —
-  // পুরনো সব schedule cancel করে নতুন করে বসায়।
+  // পুরনো আজানের schedule বাতিল করে নতুন করে বসায়।
   //
-  // পুরো বডি try-catch দিয়ে মোড়া, যাতে মাঝপথে কোনো crash হলেও
-  // সেটা debug log-এ সেভ হয় (আগে crash হলে log-ই লেখা হতো না,
-  // তাই "কোনো log নেই" দেখাত)।
+  // পুরো বডি try-catch দিয়ে মোড়া, যাতে মাঝপথে crash হলেও সেটা debug
+  // log-এ সেভ হয়।
   // ==========================================================
   Future<void> scheduleUpcomingPrayers({
     required double lat,
@@ -347,158 +442,130 @@ class AzanNotificationService {
     try {
       if (!_initialized) await init();
 
-      await _plugin.cancelAll();
+      final cancelledCount = await _cancelAzanNotifications();
+      logLines.add('পুরনো আজান schedule বাতিল: $cancelledCount টি');
 
-      final voiceChoices = await getPrayerVoiceChoices();
+      final choices = await getPrayerVoiceChoices();
+      final asrKey = _effectiveAsrKey(choices);
+      var scheduledCount = 0;
 
-      final today = calculatePrayerTimes(lat, lng, method: calculationMethod);
-      final tomorrow = calculatePrayerTimes(
-        lat,
-        lng,
-        method: calculationMethod,
-        date: DateTime.now().add(const Duration(days: 1)),
-      );
-
-      final entries = <Map<String, Object>>[
-        {'key': 'fajr', 'nameBangla': 'ফজর', 'time': today.fajr, 'day': 0},
-        {'key': 'dhuhr', 'nameBangla': 'যোহর', 'time': today.dhuhr, 'day': 0},
-        {
-          'key': 'asr_shafi',
-          'nameBangla': 'আসর (শাফেয়ী)',
-          'time': today.asr,
-          'day': 0
-        },
-        {
-          'key': 'asr_hanafi',
-          'nameBangla': 'আসর (হানাফি)',
-          'time': today.asrHanafi,
-          'day': 0
-        },
-        {
-          'key': 'maghrib',
-          'nameBangla': 'মাগরিব',
-          'time': today.maghrib,
-          'day': 0
-        },
-        {'key': 'isha', 'nameBangla': 'এশা', 'time': today.isha, 'day': 0},
-        {'key': 'fajr', 'nameBangla': 'ফজর', 'time': tomorrow.fajr, 'day': 1},
-        {
-          'key': 'dhuhr',
-          'nameBangla': 'যোহর',
-          'time': tomorrow.dhuhr,
-          'day': 1
-        },
-        {
-          'key': 'asr_shafi',
-          'nameBangla': 'আসর (শাফেয়ী)',
-          'time': tomorrow.asr,
-          'day': 1
-        },
-        {
-          'key': 'asr_hanafi',
-          'nameBangla': 'আসর (হানাফি)',
-          'time': tomorrow.asrHanafi,
-          'day': 1
-        },
-        {
-          'key': 'maghrib',
-          'nameBangla': 'মাগরিব',
-          'time': tomorrow.maghrib,
-          'day': 1
-        },
-        {'key': 'isha', 'nameBangla': 'এশা', 'time': tomorrow.isha, 'day': 1},
-      ];
-
-      int notificationId = 1000;
-
-      for (final entry in entries) {
-        final key = entry['key'] as String;
-        final label = '${entry['nameBangla']}(day${entry['day']})';
-
-        final choice = voiceChoices[key] ?? defaultAzanVoiceId;
-        if (choice == muteValue) {
-          logLines.add('$label: মিউট (skip)');
-          continue;
-        }
-
-        final voice = azanVoiceOptions.firstWhere(
-          (v) => v.id == choice,
-          orElse: () => azanVoiceOptions.first,
+      for (var day = 0; day < azanScheduleDays; day++) {
+        final times = calculatePrayerTimes(
+          lat,
+          lng,
+          method: calculationMethod,
+          date: DateTime.now().add(Duration(days: day)),
         );
 
-        final timeStr = entry['time'] as String;
-        final addDays = entry['day'] as int;
+        // প্রতিদিন ঠিক ৫টা ওয়াক্ত — আসর একবারই।
+        final entries = <Map<String, String>>[
+          {'key': 'fajr', 'name': 'ফজর', 'time': times.fajr},
+          {'key': 'dhuhr', 'name': 'যোহর', 'time': times.dhuhr},
+          {
+            'key': asrKey,
+            'name': 'আসর',
+            'time': asrKey == 'asr_hanafi' ? times.asrHanafi : times.asr,
+          },
+          {'key': 'maghrib', 'name': 'মাগরিব', 'time': times.maghrib},
+          {'key': 'isha', 'name': 'এশা', 'time': times.isha},
+        ];
 
-        final scheduled = _resolveScheduledTime(timeStr, addDays: addDays);
-        if (scheduled == null) {
-          logLines.add('$label: সময় parse ব্যর্থ ("$timeStr") — skip');
-          continue;
-        }
+        for (var i = 0; i < entries.length; i++) {
+          final entry = entries[i];
+          final key = entry['key']!;
+          final name = entry['name']!;
+          final label = '$name(day$day)';
 
-        if (scheduled.isBefore(tz.TZDateTime.now(tz.local))) {
-          logLines.add('$label: $scheduled ইতিমধ্যে পার হয়ে গেছে — skip');
-          continue;
-        }
+          final choice = choices[key] ?? defaultAzanVoiceId;
+          if (choice == muteValue) {
+            logLines.add('$label: মিউট (skip)');
+            continue;
+          }
 
-        // fullScreenIntent ইচ্ছাকৃতভাবে নেই — স্ক্রিন বন্ধ থাকলে জ্বলবে না,
-        // শুধু আওয়াজ ও নোটিফিকেশন আসবে।
-        final details = NotificationDetails(
-          android: AndroidNotificationDetails(
-            voice.channelId,
-            '$channelName (${voice.labelBangla})',
-            channelDescription: channelDesc,
-            importance: Importance.max,
-            priority: Priority.high,
-            sound: RawResourceAndroidNotificationSound(voice.rawResourceName),
-            playSound: true,
-            category: AndroidNotificationCategory.alarm,
-          ),
-        );
-
-        final payload = jsonEncode({
-          'key': key,
-          'nameBangla': entry['nameBangla'],
-          'voiceRaw': voice.rawResourceName,
-        });
-
-        try {
-          await _plugin.zonedSchedule(
-            notificationId++,
-            '${entry['nameBangla']} নামাজের সময় হয়েছে',
-            'আযান শুরু হয়েছে — নামাজের জন্য প্রস্তুত হোন',
-            scheduled,
-            details,
-            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-            payload: payload,
+          final voice = azanVoiceOptions.firstWhere(
+            (v) => v.id == choice,
+            orElse: () => azanVoiceOptions.first,
           );
-          logLines.add('$label: exact @ $scheduled');
-        } catch (e) {
-          // Exact alarm permission না থাকলে exception আসে — তখন approximate
-          // সময়ে (কয়েক মিনিট আগে/পরে) হলেও notification যাতে আসে, সেজন্য
-          // inexact মোডে fallback schedule করা হচ্ছে।
+
+          final timeStr = entry['time']!;
+          final scheduled = _resolveScheduledTime(timeStr, addDays: day);
+          if (scheduled == null) {
+            logLines.add('$label: সময় parse ব্যর্থ ("$timeStr") — skip');
+            continue;
+          }
+
+          if (scheduled.isBefore(tz.TZDateTime.now(tz.local))) {
+            logLines.add('$label: $scheduled পার হয়ে গেছে — skip');
+            continue;
+          }
+
+          // fullScreenIntent ইচ্ছাকৃতভাবে নেই — স্ক্রিন বন্ধ থাকলে জ্বলবে না,
+          // শুধু আওয়াজ ও নোটিফিকেশন আসবে।
+          final details = NotificationDetails(
+            android: AndroidNotificationDetails(
+              voice.channelId,
+              '$channelName (${voice.labelBangla})',
+              channelDescription: channelDesc,
+              importance: Importance.max,
+              priority: Priority.high,
+              sound: RawResourceAndroidNotificationSound(voice.rawResourceName),
+              playSound: true,
+              audioAttributesUsage: AudioAttributesUsage.alarm,
+              category: AndroidNotificationCategory.alarm,
+            ),
+          );
+
+          final payload = jsonEncode({
+            'key': key,
+            'nameBangla': name,
+            'voiceRaw': voice.rawResourceName,
+          });
+
+          final notificationId = azanNotificationIdBase + day * 10 + i;
+          final title = '$name নামাজের সময় হয়েছে';
+          const body = 'আযান শুরু হয়েছে — নামাজের জন্য প্রস্তুত হোন';
+
           try {
             await _plugin.zonedSchedule(
-              notificationId++,
-              '${entry['nameBangla']} নামাজের সময় হয়েছে',
-              'আযান শুরু হয়েছে — নামাজের জন্য প্রস্তুত হোন',
+              notificationId,
+              title,
+              body,
               scheduled,
               details,
-              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
               uiLocalNotificationDateInterpretation:
                   UILocalNotificationDateInterpretation.absoluteTime,
               payload: payload,
             );
-            logLines.add('$label: inexact @ $scheduled (exact error: $e)');
-          } catch (e2) {
-            logLines
-                .add('$label: FAILED @ $scheduled — exact=[$e] inexact=[$e2]');
+            scheduledCount++;
+            logLines.add('$label: exact @ $scheduled');
+          } catch (e) {
+            // Exact alarm permission না থাকলে exception আসে — তখন approximate
+            // সময়ে হলেও notification যাতে আসে, সেজন্য inexact fallback।
+            try {
+              await _plugin.zonedSchedule(
+                notificationId,
+                title,
+                body,
+                scheduled,
+                details,
+                androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+                uiLocalNotificationDateInterpretation:
+                    UILocalNotificationDateInterpretation.absoluteTime,
+                payload: payload,
+              );
+              scheduledCount++;
+              logLines.add('$label: inexact @ $scheduled (exact error: $e)');
+            } catch (e2) {
+              logLines.add(
+                  '$label: FAILED @ $scheduled — exact=[$e] inexact=[$e2]');
+            }
           }
         }
       }
 
-      logLines.add('Schedule সম্পন্ন ✅');
+      logLines
+          .add('Schedule সম্পন্ন ✅ — মোট $scheduledCount টি আজান বসানো হলো');
     } catch (e, stack) {
       // এখানে ধরা পড়লে বোঝা যাবে ঠিক কোথায় পুরো ফাংশনটা crash করেছে।
       logLines.add('❌ CRASH: $e');
@@ -511,13 +578,15 @@ class AzanNotificationService {
   }
 
   // ==========================================================
-  // ডিবাগ — সর্বশেষ scheduleUpcomingPrayers() কল কোন কোন ওয়াক্ত
-  // exact/inexact/failed মোডে schedule হয়েছিল তা দেখার জন্য।
+  // ডিবাগ — সর্বশেষ schedule এবং সর্বশেষ সাউন্ড বাজানোর লগ।
   // ==========================================================
   Future<String> getDebugScheduleLog() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(debugScheduleLogKey) ??
-        'এখনো কোনো schedule log নেই।';
+    final scheduleLog =
+        prefs.getString(debugScheduleLogKey) ?? 'এখনো কোনো schedule log নেই।';
+    final playLog = prefs.getString(debugPlayLogKey) ??
+        'এখনো আজানের সাউন্ড বাজানোর কোনো চেষ্টা হয়নি।';
+    return '$scheduleLog\n\n--- সাউন্ড বাজানোর লগ ---\n$playLog';
   }
 
   tz.TZDateTime? _resolveScheduledTime(String timeStr, {int addDays = 0}) {
@@ -576,13 +645,14 @@ class AzanNotificationService {
         priority: Priority.high,
         sound: RawResourceAndroidNotificationSound(voice.rawResourceName),
         playSound: true,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
         category: AndroidNotificationCategory.alarm,
       ),
     );
 
     try {
       await _plugin.zonedSchedule(
-        9999,
+        azanTestNotificationId,
         'টেস্ট নোটিফিকেশন',
         'এটা এসেছে মানে scheduling ঠিকমতো কাজ করছে (exact)',
         scheduled,
@@ -596,7 +666,7 @@ class AzanNotificationService {
     } catch (e) {
       try {
         await _plugin.zonedSchedule(
-          9999,
+          azanTestNotificationId,
           'টেস্ট নোটিফিকেশন',
           'এটা এসেছে মানে scheduling কাজ করছে (inexact — exact alarm permission অন করো)',
           scheduled,
@@ -613,8 +683,9 @@ class AzanNotificationService {
     }
   }
 
+  // শুধু আজানের notification বাতিল করে (অ্যালার্ম ঘড়ির notification অক্ষত)।
   Future<void> cancelAll() async {
-    await _plugin.cancelAll();
+    await _cancelAzanNotifications();
   }
 
   // ==========================================================
