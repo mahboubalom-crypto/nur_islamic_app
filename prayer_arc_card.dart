@@ -5,7 +5,6 @@ import 'nafl_times.dart';
 
 /// সাহরি শেষ → ইশরাক → ইফতার — dome/arc আকৃতির visual card,
 /// নিচে বর্তমান ওয়াক্তের progress bar + countdown সহ।
-/// দিনে সূর্য, রাতে চাঁদ বাঁকা পথে চলে; পথের নিচে বর্তমান জায়গা পর্যন্ত ছায়া থাকে।
 /// isDarkTheme অনুযায়ী light/dark দুই রূপেই দেখাতে পারে।
 class PrayerArcCard extends StatefulWidget {
   final PrayerTimesData prayerTimes;
@@ -183,25 +182,13 @@ class _PrayerArcCardState extends State<PrayerArcCard> {
 
     final sunriseMin = _parseTime(widget.prayerTimes.sunrise);
     final maghribMin = _parseTime(widget.prayerTimes.maghrib);
-    final fajrMin = _parseTime(widget.prayerTimes.fajr);
 
-    // দিনে: সূর্যোদয় → মাগরিব (সূর্য)। রাতে: মাগরিব → পরের ফজর (চাঁদ)।
     double arcProgress = 0.5;
-    bool isNight = false;
+    bool showIndicator = false;
     if (sunriseMin != null && maghribMin != null && maghribMin > sunriseMin) {
-      if (nowMin >= sunriseMin && nowMin <= maghribMin) {
-        arcProgress =
-            ((nowMin - sunriseMin) / (maghribMin - sunriseMin)).clamp(0.0, 1.0);
-      } else {
-        isNight = true;
-        if (fajrMin != null) {
-          final nightLen = (fajrMin + 24 * 60) - maghribMin;
-          final since = nowMin >= maghribMin
-              ? nowMin - maghribMin
-              : nowMin + 24 * 60 - maghribMin;
-          arcProgress = (since / nightLen).clamp(0.0, 1.0);
-        }
-      }
+      arcProgress =
+          ((nowMin - sunriseMin) / (maghribMin - sunriseMin)).clamp(0.0, 1.0);
+      showIndicator = nowMin >= sunriseMin && nowMin <= maghribMin;
     }
 
     final current = _currentPrayer(nowMin) ?? _currentNafl(nowMin, nafl);
@@ -280,7 +267,7 @@ class _PrayerArcCardState extends State<PrayerArcCard> {
                   ),
           ),
           SizedBox(
-            height: 122,
+            height: 68,
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -288,80 +275,33 @@ class _PrayerArcCardState extends State<PrayerArcCard> {
                   opacity: dark ? 0.10 : 0.14,
                   child: Icon(
                     Icons.mosque,
-                    size: 80,
+                    size: 66,
                     color: mosqueColor,
                   ),
                 ),
                 CustomPaint(
-                  size: const Size(double.infinity, 122),
+                  size: const Size(double.infinity, 100),
                   painter: _ArcPainter(
                     progress: arcProgress,
-                    isNight: isNight,
-                    dark: dark,
+                    showIndicator: showIndicator,
                     dashColor: dashColor,
                   ),
                 ),
-                // মাঝখানে: এই ওয়াক্ত শেষ | পরের ওয়াক্ত
-                if (current != null && nextFard != null)
-                  Align(
-                    alignment: const Alignment(0, 0.42),
-                    child: IntrinsicHeight(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${current['nameBangla']} শেষ ${bnTime(current['endTime']!)}',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: timeColor,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          Container(
-                            width: 1,
-                            margin: const EdgeInsets.symmetric(horizontal: 6),
-                            color: dark ? Colors.white38 : Colors.black26,
-                          ),
-                          Expanded(
-                            child: Text(
-                              '${nextFard['nameBangla']} ${bnTime(nextFard['time']!)}',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: timeColor,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
                 Positioned(
                   left: 0,
-                  bottom: 0,
+                  bottom: 4,
                   child: _cornerTime(
-                    icon: isNight
-                        ? Icons.nightlight_round
-                        : Icons.wb_twilight_outlined,
-                    time: bnTime(isNight
-                        ? widget.prayerTimes.maghrib
-                        : widget.prayerTimes.sunrise),
+                    icon: Icons.nightlight_round,
+                    time: bnTime(widget.prayerTimes.fajr),
                     color: cornerTextColor,
                   ),
                 ),
                 Positioned(
                   right: 0,
-                  bottom: 0,
+                  bottom: 4,
                   child: _cornerTime(
-                    icon: isNight
-                        ? Icons.nightlight_round
-                        : Icons.wb_sunny_outlined,
-                    time: bnTime(isNight
-                        ? widget.prayerTimes.fajr
-                        : widget.prayerTimes.maghrib),
+                    icon: Icons.wb_sunny_outlined,
+                    time: bnTime(widget.prayerTimes.sunrise),
                     color: cornerTextColor,
                   ),
                 ),
@@ -407,32 +347,14 @@ class _PrayerArcCardState extends State<PrayerArcCard> {
               ],
             ),
             const SizedBox(height: 6),
-            // নীল-সবুজ গ্রেডিয়েন্ট অগ্রগতির দাগ, পুরো প্রস্থ জুড়ে
-            LayoutBuilder(
-              builder: (context, constraints) {
-                return ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Stack(
-                    children: [
-                      Container(
-                        height: 8,
-                        width: constraints.maxWidth,
-                        color: progressBg,
-                      ),
-                      Container(
-                        height: 8,
-                        width: constraints.maxWidth *
-                            windowProgress.clamp(0.0, 1.0),
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Color(0xFF0EA5E9), Color(0xFF22C55E)],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: windowProgress,
+                minHeight: 7,
+                backgroundColor: progressBg,
+                color: const Color(0xFF2E7D32),
+              ),
             ),
             const SizedBox(height: 6),
             Row(
@@ -527,14 +449,12 @@ class _PrayerArcCardState extends State<PrayerArcCard> {
 
 class _ArcPainter extends CustomPainter {
   final double progress;
-  final bool isNight;
-  final bool dark;
+  final bool showIndicator;
   final Color dashColor;
 
   _ArcPainter({
     required this.progress,
-    required this.isNight,
-    required this.dark,
+    required this.showIndicator,
     required this.dashColor,
   });
 
@@ -553,33 +473,6 @@ class _ArcPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final pos = _pointOnArc(size, progress);
-
-    // ১. পথের নিচে বর্তমান জায়গা পর্যন্ত ছায়া
-    final shadow = Path()..moveTo(_pointOnArc(size, 0).dx, size.height * 0.78);
-    const steps = 60;
-    for (var i = 0; i <= steps; i++) {
-      final p = _pointOnArc(size, progress * i / steps);
-      shadow.lineTo(p.dx, p.dy);
-    }
-    shadow
-      ..lineTo(pos.dx, size.height * 0.78)
-      ..close();
-    canvas.drawPath(
-      shadow,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            (isNight ? const Color(0xFF90CAF9) : Colors.amber)
-                .withValues(alpha: dark ? 0.28 : 0.30),
-            Colors.transparent,
-          ],
-        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
-    );
-
-    // ২. বাঁকা ড্যাশ পথ
     final dashPaint = Paint()
       ..color = dashColor
       ..strokeWidth = 2.4
@@ -593,64 +486,39 @@ class _ArcPainter extends CustomPainter {
       canvas.drawLine(p1, p2, dashPaint);
     }
 
-    // ৩. চলমান চিহ্ন — দিনে সূর্য, রাতে চাঁদ
-    if (isNight) {
-      _drawMoon(canvas, pos);
-    } else {
-      _drawSun(canvas, pos);
-    }
-  }
+    if (showIndicator) {
+      final pos = _pointOnArc(size, progress);
 
-  void _drawSun(Canvas canvas, Offset pos) {
-    canvas.drawCircle(
-      pos,
-      15,
-      Paint()
-        ..color = Colors.amber.withValues(alpha: 0.22)
-        ..style = PaintingStyle.fill,
-    );
-    canvas.drawCircle(
-      pos,
-      7.5,
-      Paint()
-        ..shader = const LinearGradient(
-          colors: [Color(0xFFFFD54F), Color(0xFFFFA000)],
-        ).createShader(Rect.fromCircle(center: pos, radius: 7.5)),
-    );
-    canvas.drawCircle(
-      pos,
-      7.5,
-      Paint()
-        ..color = Colors.white
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke,
-    );
-  }
-
-  void _drawMoon(Canvas canvas, Offset pos) {
-    canvas.drawCircle(
-      pos,
-      16,
-      Paint()
-        ..color = const Color(0xFF90CAF9).withValues(alpha: 0.22)
-        ..style = PaintingStyle.fill,
-    );
-    final full = Path()..addOval(Rect.fromCircle(center: pos, radius: 9));
-    final cut = Path()
-      ..addOval(
-        Rect.fromCircle(center: pos.translate(5, -3), radius: 8),
+      canvas.drawCircle(
+        pos,
+        15,
+        Paint()
+          ..color = Colors.amber.withValues(alpha: 0.22)
+          ..style = PaintingStyle.fill,
       );
-    canvas.drawPath(
-      Path.combine(PathOperation.difference, full, cut),
-      Paint()..color = const Color(0xFFF5F0DC),
-    );
+      canvas.drawCircle(
+        pos,
+        7.5,
+        Paint()
+          ..shader = const LinearGradient(
+            colors: [Color(0xFFFFD54F), Color(0xFFFFA000)],
+          ).createShader(Rect.fromCircle(center: pos, radius: 7.5)),
+      );
+      canvas.drawCircle(
+        pos,
+        7.5,
+        Paint()
+          ..color = Colors.white
+          ..strokeWidth = 1.6
+          ..style = PaintingStyle.stroke,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(covariant _ArcPainter oldDelegate) {
     return oldDelegate.progress != progress ||
-        oldDelegate.isNight != isNight ||
-        oldDelegate.dark != dark ||
+        oldDelegate.showIndicator != showIndicator ||
         oldDelegate.dashColor != dashColor;
   }
 }
