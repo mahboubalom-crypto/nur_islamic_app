@@ -1,9 +1,58 @@
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/material.dart';
 
 class SupportSection extends StatelessWidget {
   final void Function(String tab) setActiveTab;
 
   const SupportSection({super.key, required this.setActiveTab});
+
+  static const String _email = 'mahabubalom142@gmail.com';
+  static const String _phone = '+393509012343';
+  static const String _whatsapp = '393509012343';
+
+  Future<void> _launch(BuildContext context, String action, String data) async {
+    try {
+      await AndroidIntent(action: action, data: data).launch();
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('খোলা যায়নি')),
+      );
+    }
+  }
+
+  Widget _contactButton({
+    required BuildContext context,
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+    required bool isDark,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: ListTile(
+        leading: Icon(icon, color: color),
+        title: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white : const Color(0xFF1F2937),
+          ),
+        ),
+        trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+        onTap: onTap,
+      ),
+    );
+  }
 
   static const List<Map<String, String>> _faqs = [
     {
@@ -125,6 +174,47 @@ class SupportSection extends StatelessWidget {
               ),
             ),
           ),
+        const SizedBox(height: 14),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+          child: Text(
+            'সমস্যার সমাধান না হলে যোগাযোগ করুন',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white70 : Colors.grey[700],
+              fontSize: 13,
+            ),
+          ),
+        ),
+        _contactButton(
+          context: context,
+          isDark: isDark,
+          icon: Icons.mail_outline,
+          label: 'ইমেইল করুন',
+          color: const Color(0xFF1565C0),
+          onTap: () => _launch(
+            context,
+            'action_sendto',
+            'mailto:$_email?subject=${Uri.encodeComponent('Nur Islamic App')}',
+          ),
+        ),
+        _contactButton(
+          context: context,
+          isDark: isDark,
+          icon: Icons.chat_outlined,
+          label: 'WhatsApp-এ মেসেজ করুন',
+          color: const Color(0xFF2E7D32),
+          onTap: () =>
+              _launch(context, 'action_view', 'https://wa.me/$_whatsapp'),
+        ),
+        _contactButton(
+          context: context,
+          isDark: isDark,
+          icon: Icons.call_outlined,
+          label: 'ফোন করুন',
+          color: const Color(0xFF00897B),
+          onTap: () => _launch(context, 'action_dial', 'tel:$_phone'),
+        ),
         const SizedBox(height: 12),
       ],
     );
