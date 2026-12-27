@@ -39,6 +39,7 @@ import 'bookmarks_section.dart';
 import 'feedback_section.dart';
 import 'bokta_section.dart';
 import 'support_section.dart';
+import 'dini_jigyasa_section.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart'
@@ -444,6 +445,9 @@ class _AppRootState extends State<AppRoot> {
 
       case 'feedback':
         return FeedbackSection(setActiveTab: setActiveTab);
+
+      case 'dini':
+        return DiniJigyasaSection(setActiveTab: setActiveTab);
 
       case 'support':
         return SupportSection(setActiveTab: setActiveTab);
