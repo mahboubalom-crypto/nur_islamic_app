@@ -12,14 +12,14 @@ class SebaSection extends StatelessWidget {
       'title': 'যাকাত ফিতরা',
       'icon': '💰',
       'tab': 'zakat'
-    }, // <-- এখানে 'tab': 'zakat' যুক্ত করা হয়েছে
+    }, // <-- এখানে 'tab': 'zakat' যুক্ত করা হয়েছে
     {'title': 'বিনিয়োগ', 'icon': '📈'},
     {'title': 'দ্বীনি জিজ্ঞাসা', 'icon': '📞'},
-    {'title': 'তালীমে কুইজ', 'icon': '💡'},
+    {'title': 'তালীমে কুইজ', 'icon': '💡', 'tab': 'quiz'},
     {'title': 'বিবাহ', 'icon': '💍'},
     {'title': 'কেনাকাটা', 'icon': '🛒'},
     {'title': 'চাকরি', 'icon': '💼'},
-    {'title': 'সাপোর্ট', 'icon': '🎧'},
+    {'title': 'সাপোর্ট', 'icon': '🎧', 'tab': 'support'},
     {'title': 'অ্যালার্ম', 'icon': '⏰', 'tab': 'alarm'},
   ];
 
